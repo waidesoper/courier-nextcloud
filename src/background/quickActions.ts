@@ -102,16 +102,8 @@ export async function callQuickActionEndpoint(
     throw new Error('Quick action endpoints have to use http or https.')
   }
 
-  // Host access is granted from Settings when the action is added; without it the fetch would be
-  // blocked as an ordinary cross-origin request.
-  const allowed = await chrome.permissions.contains({
-    origins: [`${parsed.protocol}//${parsed.hostname}/*`]
-  })
-  if (!allowed) {
-    throw new Error(
-      `Courier has not been given access to ${parsed.hostname}. Remove and re-add this quick action in Settings to allow it.`
-    )
-  }
+  // The call runs directly from the browser, so the endpoint must allow cross-origin requests (CORS)
+  // from this Nextcloud site; otherwise the browser refuses the fetch and the error names the host.
 
   const init: RequestInit = {
     method: action.method,

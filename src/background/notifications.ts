@@ -4,16 +4,13 @@ import { loadConfig, loadTokens, saveTokens } from './config'
 import { Graph, mailboxBase, sameAddress } from './graph'
 
 /**
- * New-mail alerts: Graph has no push channel for this extension (subscriptions need a public webhook),
- * so the worker polls the active account's Inbox once a minute — its own and every delegated mailbox —
- * draws a small dot onto the toolbar icon when mail arrived since that mailbox was last looked at, and
- * chimes for each new message.
+ * New-mail alerts: Graph has no push channel for this app (subscriptions need a public webhook), so
+ * while the page is open it polls the active account's Inbox once a minute — its own and every
+ * delegated mailbox — marks the page title with a dot when mail arrived since that mailbox was last
+ * looked at, and chimes for each new message.
  */
 
-const ALARM = 'courier-new-mail'
 const STATE_KEY = 'courier:newMail'
-const ICON_PATH = 'icons/icon128.png'
-const MARKER_COLOR = '#e5484d'
 
 type MailboxAlert = {
   /** Newest Inbox message seen by the last check, used to detect an arrival for the chime. */
@@ -27,6 +24,8 @@ type AlertState = {
   /** Keyed by mailbox: '' for the signed-in user, the SMTP address for a delegated mailbox. */
   mailboxes: Record<string, MailboxAlert>
 }
+
+let baseTitle = 'Courier'
 
 /** '' plus every delegated mailbox added to the account. */
 function monitoredMailboxes(account: AccountConfig): string[] {
@@ -48,89 +47,35 @@ async function newestInboxMessage(graph: Graph, mailbox: string): Promise<string
   return page.value?.[0]?.receivedDateTime ?? ''
 }
 
-let cachedIcon: ImageBitmap | null = null
-let markerShown: boolean | null = null
-
-async function loadIcon(): Promise<ImageBitmap> {
-  if (!cachedIcon) {
-    const response = await fetch(chrome.runtime.getURL(ICON_PATH))
-    cachedIcon = await createImageBitmap(await response.blob())
-  }
-  return cachedIcon
+/** A dot in the tab title marks unseen mail: the Nextcloud header holds the app icon, not the tab. */
+function setMarker(show: boolean): void {
+  document.title = show ? `● ${baseTitle}` : baseTitle
 }
 
-/**
- * The dot is drawn onto the icon itself: a badge would sit in a coloured pill covering the artwork,
- * which reads as a button rather than a marker.
- */
-async function setMarker(show: boolean): Promise<void> {
-  if (markerShown === show) return
-  if (!show) {
-    try {
-      // The shipped sizes are crisper than scaling the one bitmap down, so use them when plain.
-      await chrome.action.setIcon({
-        path: {
-          16: 'icons/icon16.png',
-          32: 'icons/icon32.png',
-          48: 'icons/icon48.png',
-          128: 'icons/icon128.png'
-        }
-      })
-      markerShown = false
-    } catch {
-      // Nothing to clear if the icon cannot be set.
+/** A short two-tone chime for a new message. Browsers may block sound until the user interacts. */
+function chime(): void {
+  try {
+    const context = new AudioContext()
+    void context.resume()
+    const master = context.createGain()
+    master.gain.value = 0.12
+    master.connect(context.destination)
+    const now = context.currentTime
+    for (const [index, frequency] of [880, 1174.66].entries()) {
+      const start = now + index * 0.15
+      const oscillator = context.createOscillator()
+      const envelope = context.createGain()
+      oscillator.type = 'sine'
+      oscillator.frequency.value = frequency
+      envelope.gain.setValueAtTime(0.0001, start)
+      envelope.gain.exponentialRampToValueAtTime(0.6, start + 0.02)
+      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.4)
+      oscillator.connect(envelope)
+      envelope.connect(master)
+      oscillator.start(start)
+      oscillator.stop(start + 0.45)
     }
-    return
-  }
-  try {
-    const icon = await loadIcon()
-    const size = icon.width
-    const canvas = new OffscreenCanvas(size, size)
-    const context = canvas.getContext('2d')
-    if (!context) return
-    context.drawImage(icon, 0, 0)
-    const radius = size * 0.2
-    const center = size - radius - size * 0.04
-    context.beginPath()
-    context.arc(center, center, radius + size * 0.02, 0, Math.PI * 2)
-    context.fillStyle = '#ffffff'
-    context.fill()
-    context.beginPath()
-    context.arc(center, center, radius, 0, Math.PI * 2)
-    context.fillStyle = MARKER_COLOR
-    context.fill()
-    await chrome.action.setIcon({ imageData: context.getImageData(0, 0, size, size) })
-    markerShown = true
-  } catch {
-    // If the icon cannot be drawn, fall back to a plain badge dot rather than no marker at all.
-    await chrome.action.setBadgeText({ text: '·' }).catch(() => undefined)
-    await chrome.action.setBadgeBackgroundColor({ color: MARKER_COLOR }).catch(() => undefined)
-  }
-}
-
-let creatingOffscreen: Promise<void> | null = null
-
-/** A service worker has no audio output, so the chime plays in a small offscreen document. */
-async function ensureOffscreen(): Promise<void> {
-  if (await chrome.offscreen.hasDocument()) return
-  if (!creatingOffscreen) {
-    creatingOffscreen = chrome.offscreen
-      .createDocument({
-        url: 'offscreen.html',
-        reasons: [chrome.offscreen.Reason.AUDIO_PLAYBACK],
-        justification: 'Play a short chime when a new message arrives'
-      })
-      .finally(() => {
-        creatingOffscreen = null
-      })
-  }
-  await creatingOffscreen
-}
-
-async function chime(): Promise<void> {
-  try {
-    await ensureOffscreen()
-    await chrome.runtime.sendMessage({ type: 'courier:chime' })
+    window.setTimeout(() => void context.close(), 1200)
   } catch {
     // A missing chime must never break polling.
   }
@@ -145,7 +90,7 @@ async function poll(): Promise<void> {
   const config = await loadConfig()
   const account = config.accounts.find((item) => item.id === config.activeAccountId)
   if (!account) {
-    await setMarker(false)
+    setMarker(false)
     return
   }
 
@@ -195,11 +140,11 @@ async function poll(): Promise<void> {
     }
   }
 
-  await setMarker(unseen)
+  setMarker(unseen)
   const state: AlertState = { accountId: account.id, mailboxes }
   await chrome.storage.local.set({ [STATE_KEY]: state })
 
-  if (arrived) await chime()
+  if (arrived) chime()
 }
 
 /** The configured address for `mailbox`, so stored keys keep a stable spelling; '' for the own mailbox. */
@@ -224,25 +169,20 @@ export async function markMailSeen(mailbox = ''): Promise<void> {
   const state: AlertState = { accountId: account.id, mailboxes }
   await chrome.storage.local.set({ [STATE_KEY]: state })
 
-  // Only clear the toolbar marker when nothing else is waiting; other mailboxes may still be unseen.
+  // Only clear the marker when nothing else is waiting; other mailboxes may still be unseen.
   const stillUnseen = Object.entries(mailboxes).some(([key, alert]) => {
     if (key === target) return false
     return alert.latestReceived ? new Date(alert.latestReceived).getTime() > new Date(alert.seenAt).getTime() : false
   })
-  if (!stillUnseen) await setMarker(false)
+  if (!stillUnseen) setMarker(false)
 }
 
+/** Starts polling while the page is open: immediately, then once a minute and when the tab returns. */
 export function startMailPolling(): void {
-  chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === ALARM) void poll()
-  })
-  // Older builds counted unread mail in a badge; clear any text left behind.
-  void chrome.action.setBadgeText({ text: '' }).catch(() => undefined)
-  void chrome.alarms.get(ALARM).then((existing) => {
-    if (!existing) void chrome.alarms.create(ALARM, { periodInMinutes: 1, delayInMinutes: 1 })
+  baseTitle = document.title.replace(/^●\s*/, '') || 'Courier'
+  void poll()
+  window.setInterval(() => void poll(), 60_000)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void poll()
   })
 }
-
-chrome.runtime.onStartup.addListener(() => {
-  void poll()
-})

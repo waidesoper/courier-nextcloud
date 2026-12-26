@@ -1,17 +1,16 @@
 /**
- * Entra ID sign-in for a Chrome extension.
+ * Entra ID sign-in for the Nextcloud app.
  *
- * An extension cannot wait on a loopback HTTP listener, so the authorization-code + PKCE flow runs
- * through chrome.identity.launchWebAuthFlow and returns to
- * `https://<extension-id>.chromiumapp.org/`. That exact URI has to be registered on the Entra
- * application as a Single-page application redirect URI, which is what lets the token endpoint
- * accept the code from this origin. Because the ID of a side-loaded extension depends on where it
- * was loaded from, Settings shows the URI this build actually uses.
+ * The authorization-code + PKCE flow runs in a pop-up window (through the `chrome.identity` shim in
+ * the browser build) and returns to the Courier page in this Nextcloud install. That exact URL has
+ * to be registered on the Entra application as a Single-page application redirect URI, which is what
+ * lets the token endpoint accept the code from this origin. Settings shows the URL this install
+ * actually uses.
  *
  * Entra gives a refresh token from that redirect type a fixed 24-hour life that cannot be extended
  * (AADSTS700084), so a refresh failure is answered by running the authorization-code flow again with
  * `prompt=none` in a non-interactive window: it reuses the Microsoft 365 session already in the
- * browser, which signs the extension back in without asking for a password.
+ * browser, which signs the app back in without asking for a password.
  */
 
 /**
@@ -73,7 +72,7 @@ type IdTokenClaims = {
   name?: string
 }
 
-/** The redirect URI Chrome gives this extension build. */
+/** The redirect URI: this app page's own address in the Nextcloud install. */
 export function redirectUri(): string {
   return chrome.identity.getRedirectURL()
 }
@@ -136,7 +135,7 @@ function friendlyAuthError(error: unknown, context: AuthContext = {}): AuthFailu
   }
   if (/AADSTS900232[67]|cross-origin/i.test(raw)) {
     return fail(
-      `Sign-in failed: ${redirect} has to be a Single-page application redirect URI so the extension is allowed to redeem the authorization code.`
+      `Sign-in failed: ${redirect} has to be a Single-page application redirect URI so the app is allowed to redeem the authorization code.`
     )
   }
   if (/AADSTS700016/.test(raw)) {
@@ -205,7 +204,7 @@ async function runAuthFlow(
   options: AuthFlowOptions
 ): Promise<{ tokens: StoredTokens; account: SignedInAccount }> {
   if (!clientId) {
-    throw new Error('Add your Entra application (client) ID in Settings before signing in.')
+    throw new Error('Add your Entra application (client) ID in Settings, or ask an administrator to set a default, before signing in.')
   }
   const redirect = redirectUri()
   const { verifier, challenge } = await createPkce()

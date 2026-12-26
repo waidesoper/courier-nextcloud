@@ -30,6 +30,7 @@ import type {
   TaskItem,
   TaskList
 } from '@shared/types'
+import { effectiveClientId, effectiveTenant } from '@shared/entra'
 import { accessTokenFor, redirectUri, signIn as startSignIn } from './auth'
 import { markMailSeen } from './notifications'
 import { callQuickActionEndpoint, endpointUrl, quickActionFields } from './quickActions'
@@ -216,10 +217,11 @@ const routes: Record<string, Route> = {
 
   'auth:signIn': async (): Promise<AppConfig> => {
     const config = await loadConfig()
-    if (!config.clientId) {
-      throw new Error('Add your Entra application (client) ID in Settings before signing in.')
+    const clientId = effectiveClientId(config)
+    if (!clientId) {
+      throw new Error('Add your Entra application (client) ID in Settings, or ask an administrator to set a default, before signing in.')
     }
-    const { tokens, account } = await startSignIn(config.clientId, config.tenant)
+    const { tokens, account } = await startSignIn(clientId, effectiveTenant(config))
     const graph = new Graph(() => Promise.resolve(tokens.accessToken))
     let address = account.username
     let displayName = account.name || account.username
@@ -456,7 +458,7 @@ const routes: Record<string, Route> = {
     assertRecipients(payload)
     if (attachmentBytes(payload.attachments) > MAX_INLINE_TOTAL) {
       throw new Error(
-        'That is more than one send request can carry. Reload the extension so the composer can use the attachment upload path.'
+        'That is more than one send request can carry. Reload the page so the composer can use the attachment upload path.'
       )
     }
     await sendMessage(graph, { base, mailbox: context.mailbox, selfAddress: account.address, payload })
@@ -685,8 +687,8 @@ const routes: Record<string, Route> = {
 }
 
 /**
- * Message router for the extension page. The page sends `{ channel, args }`; every reply is an
- * ApiResult so failures survive the process boundary as data rather than as a lost port.
+ * Message router for the app page. The page sends `{ channel, args }`; every reply is an ApiResult so
+ * failures arrive as data rather than as an unhandled exception across the message bus.
  */
 export function registerHandlers(): void {
   chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {

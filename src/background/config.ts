@@ -10,6 +10,7 @@ import type {
   SharedMailbox
 } from '@shared/types'
 import { normalizeShortcut } from '@shared/shortcut'
+import { serverDefaults } from '../renderer/src/platform/chrome-shim'
 import type { StoredTokens } from './auth'
 
 /**
@@ -24,7 +25,9 @@ const DELEGATION_PREFIX = 'delegation:'
 
 const DEFAULTS: AppConfig = {
   clientId: '',
-  tenant: 'organizations',
+  tenant: '',
+  defaultClientId: '',
+  defaultTenant: '',
   signature: '',
   signatures: { new: '', reply: '', forward: '' },
   activeAccountId: null,
@@ -174,7 +177,9 @@ function normalize(raw: Partial<AppConfig>): AppConfig {
       : accounts[0]?.id ?? null
   return {
     clientId: cleanText(raw.clientId).trim(),
-    tenant: cleanText(raw.tenant).trim() || DEFAULTS.tenant,
+    tenant: cleanText(raw.tenant).trim(),
+    defaultClientId: DEFAULTS.defaultClientId,
+    defaultTenant: DEFAULTS.defaultTenant,
     signature: cleanText(raw.signature),
     signatures: normalizeSignatures(raw),
     activeAccountId,
@@ -186,21 +191,31 @@ function normalize(raw: Partial<AppConfig>): AppConfig {
   }
 }
 
+/** Adds the server-wide Entra defaults rendered into this page; they are never stored per user. */
+function withServerDefaults(config: AppConfig): AppConfig {
+  const defaults = serverDefaults()
+  return { ...config, defaultClientId: defaults.clientId, defaultTenant: defaults.tenant }
+}
+
 export async function loadConfig(): Promise<AppConfig> {
   const stored = await chrome.storage.local.get(CONFIG_KEY)
-  return normalize((stored[CONFIG_KEY] ?? {}) as Partial<AppConfig>)
+  const config = normalize((stored[CONFIG_KEY] ?? {}) as Partial<AppConfig>)
+  // Older versions stored the fallback tenant even when the user had not set an app of their own.
+  if (!config.clientId && config.tenant === 'organizations') config.tenant = ''
+  return withServerDefaults(config)
 }
 
 async function persist(next: AppConfig): Promise<AppConfig> {
-  await chrome.storage.local.set({ [CONFIG_KEY]: next })
-  return next
+  const clean = normalize(next)
+  await chrome.storage.local.set({ [CONFIG_KEY]: clean })
+  return withServerDefaults(clean)
 }
 
 export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
   const current = await loadConfig()
   const allowed: ConfigPatch = {}
   if (typeof patch.clientId === 'string') allowed.clientId = patch.clientId.trim()
-  if (typeof patch.tenant === 'string') allowed.tenant = patch.tenant.trim() || DEFAULTS.tenant
+  if (typeof patch.tenant === 'string') allowed.tenant = patch.tenant.trim()
   if (typeof patch.signature === 'string') allowed.signature = patch.signature
   if (patch.signatures) allowed.signatures = patch.signatures
   if (typeof patch.activeAccountId === 'string' || patch.activeAccountId === null) {

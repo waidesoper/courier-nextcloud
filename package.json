@@ -1,17 +1,16 @@
 {
-  "name": "courier-mail",
-  "version": "0.1.2",
+  "name": "courier",
+  "version": "1.0.0",
   "private": true,
-  "description": "Microsoft 365 mail, calendar and contacts Chrome extension with delegated mailboxes and send-as",
+  "description": "Microsoft 365 mail, calendar, tasks and contacts as a Nextcloud app",
   "license": "MIT",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && mkdir -p js css && mv build/courier-app.js js/courier-app.js && mv build/courier-app-v2.css css/courier-app-v2.css && rm -rf build",
     "watch": "vite build --watch",
-    "typecheck": "tsc --noEmit",
-    "release": "node scripts/release.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "dompurify": "^3.5.0",

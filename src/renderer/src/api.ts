@@ -50,17 +50,17 @@ export type PickedAttachment = {
 
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
-    throw new Error('Courier has to run as a Chrome extension. Load the built dist folder from chrome://extensions.')
+    throw new Error('Courier could not start its backend. Reload the page.')
   }
   let response: ApiResult<T> | undefined
   try {
     response = (await chrome.runtime.sendMessage({ channel, args })) as ApiResult<T> | undefined
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(`Courier could not reach its background worker. Reload the extension. (${detail})`)
+    throw new Error(`Courier could not reach its backend. Reload the page. (${detail})`)
   }
   if (!response) {
-    throw new Error('Courier’s background worker returned no response. Reload the extension from chrome://extensions.')
+    throw new Error('Courier’s backend returned no response. Reload the page.')
   }
   if (!response.ok) {
     const error = new Error(response.error.message)
@@ -80,7 +80,7 @@ function base64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
-/** Opens the browser's file picker; the extension page owns reading the chosen files. */
+/** Opens the browser's file picker; the app page owns reading the chosen files. */
 function pickAttachments(): Promise<PickedAttachment[]> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input')
@@ -357,7 +357,7 @@ export const api = {
     if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) {
       throw new Error('Only web and mail links can be opened.')
     }
-    await chrome.tabs.create({ url: parsed.toString() })
+    window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
   }
 }
 

@@ -84,8 +84,14 @@ export type QuickActionResult = {
 }
 
 export type AppConfig = {
+  /** The user's own application (client) ID. Empty means use the server default. */
   clientId: string
+  /** The user's own directory (tenant). Empty means use the server default. */
   tenant: string
+  /** Server-wide default from the admin settings. Empty when not set. */
+  defaultClientId: string
+  /** Server-wide default from the admin settings. Empty when not set. */
+  defaultTenant: string
   signature: string
   activeAccountId: string | null
   accounts: AccountConfig[]

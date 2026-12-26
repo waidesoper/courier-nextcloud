@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { effectiveClientId } from '@shared/entra'
 import type { AccountConfig, AppConfig } from '@shared/types'
 import { api, errorMessage } from './api'
 import { CalendarView } from './components/CalendarView'
@@ -13,9 +14,6 @@ import { Spinner } from './components/ui'
 import { useTheme } from './theme'
 import type { ComposeInit, Identity, View } from './types'
 import { parseMailto } from './utils'
-
-/** Matches PENDING_COMPOSE in the background worker. */
-const PENDING_COMPOSE = 'pendingCompose'
 
 const NAV: Array<{ view: View; label: string; icon: 'mail' | 'calendar' | 'tasks' | 'contacts' }> = [
   { view: 'mail', label: 'Mail', icon: 'mail' },
@@ -64,7 +62,7 @@ export default function App() {
   const account = config
     ? config.accounts.find((item) => item.id === config.activeAccountId) ?? config.accounts[0] ?? null
     : null
-  const onboarded = Boolean(config?.clientId) && Boolean(account)
+  const onboarded = Boolean(config && effectiveClientId(config)) && Boolean(account)
   const identities = useMemo(() => (account ? identitiesFor(account) : []), [account])
 
   useEffect(() => {
@@ -79,39 +77,16 @@ export default function App() {
   )
 
   /**
-   * A mailto: link arrives either as that query parameter or from the content script, which leaves it
-   * in session storage and nudges this tab. Both end in a composer with the link's fields filled in.
+   * A mailto: link can arrive as the `mailto` query parameter of this page. It opens a composer with
+   * the link's fields filled in, then the URL is tidied.
    */
   useEffect(() => {
-    if (!onboarded) return
-    let alive = true
-    const openLink = (raw: unknown) => {
-      if (typeof raw !== 'string') return
-      const fields = parseMailto(raw)
-      if (fields) openCompose({ mode: 'new', ...fields })
-    }
-    if (mailtoFromUrl) {
-      openLink(mailtoFromUrl)
-      const url = new URL(window.location.href)
-      url.searchParams.delete('mailto')
-      window.history.replaceState(null, '', url.toString())
-    }
-    const consume = async () => {
-      const stored = await chrome.storage.session.get(PENDING_COMPOSE)
-      const raw = stored[PENDING_COMPOSE]
-      if (!alive || typeof raw !== 'string') return
-      await chrome.storage.session.remove(PENDING_COMPOSE)
-      openLink(raw)
-    }
-    void consume()
-    const onMessage = (message: unknown) => {
-      if ((message as { type?: string } | null)?.type === 'courier:compose') void consume()
-    }
-    chrome.runtime.onMessage.addListener(onMessage)
-    return () => {
-      alive = false
-      chrome.runtime.onMessage.removeListener(onMessage)
-    }
+    if (!onboarded || !mailtoFromUrl) return
+    const fields = parseMailto(mailtoFromUrl)
+    if (fields) openCompose({ mode: 'new', ...fields })
+    const url = new URL(window.location.href)
+    url.searchParams.delete('mailto')
+    window.history.replaceState(null, '', url.toString())
   }, [onboarded, mailtoFromUrl])
 
   useEffect(() => {

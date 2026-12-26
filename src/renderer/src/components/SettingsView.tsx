@@ -8,6 +8,7 @@ import type {
   SignatureMode,
   SignatureSet
 } from '@shared/types'
+import { effectiveClientId, effectiveTenant } from '@shared/entra'
 import { normalizeShortcut, shortcutProblem } from '@shared/shortcut'
 import { api, errorMessage } from '../api'
 import { endpointLabel, endpointUrl, parseRecipients, sanitizeEmailHtml, signatureToHtml } from '../utils'
@@ -94,6 +95,10 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
   const { push } = useToast()
   const [clientId, setClientId] = useState(config.clientId)
   const [tenant, setTenant] = useState(config.tenant)
+  const draft = { ...config, clientId, tenant }
+  const activeClientId = effectiveClientId(draft)
+  const activeTenant = effectiveTenant(draft)
+  const hasServerDefaults = Boolean(config.defaultClientId.trim() || config.defaultTenant.trim())
   const signatureEditor = useRef<HTMLDivElement>(null)
   const [signatureMode, setSignatureMode] = useState<SignatureMode>('new')
   const signatureDrafts = useRef<SignatureSet>({ ...config.signatures })
@@ -220,21 +225,6 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
     if (!recipients.length && !folderId && !url) {
       push('Add a recipient to forward to, a folder to move to, or an endpoint URL.', 'error')
       return
-    }
-    if (endpoint) {
-      // Chrome only grants a host permission from a click like this one, so ask while we still can.
-      try {
-        const granted = await chrome.permissions.request({
-          origins: [`${endpoint.protocol}//${endpoint.hostname}/*`]
-        })
-        if (!granted) {
-          push(`Courier needs permission to call ${endpoint.hostname}. Nothing was saved.`, 'error')
-          return
-        }
-      } catch (error) {
-        push(errorMessage(error), 'error')
-        return
-      }
     }
     const fallbackName =
       [
@@ -430,7 +420,7 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
   const saveRegistration = async () => {
     setBusy('registration')
     try {
-      const updated = await api.saveConfig({ clientId: clientId.trim(), tenant: tenant.trim() || 'organizations' })
+      const updated = await api.saveConfig({ clientId: clientId.trim(), tenant: tenant.trim() })
       onConfigChange(updated)
       push('Application settings saved')
     } catch (error) {
@@ -442,15 +432,15 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
 
   const signIn = async () => {
     const enteredClientId = clientId.trim()
-    if (!enteredClientId) {
-      push('Add your Entra application (client) ID first.', 'error')
+    if (!activeClientId) {
+      push('Add your Entra application (client) ID first, or ask an administrator to set a default.', 'error')
       return
     }
     setSigningIn(true)
     try {
-      // Signing in reads the application settings from extension storage, so persist what was
+      // Signing in reads the application settings from the app's storage, so persist what was
       // just typed first. This keeps first-run onboarding to a single step.
-      const enteredTenant = tenant.trim() || 'organizations'
+      const enteredTenant = tenant.trim()
       if (enteredClientId !== config.clientId || enteredTenant !== config.tenant) {
         onConfigChange(await api.saveConfig({ clientId: enteredClientId, tenant: enteredTenant }))
       }
@@ -522,8 +512,8 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
             <div>
               <h1>Welcome to Courier</h1>
               <p>
-                Microsoft 365 mail, calendar and contacts with delegated mailboxes and send-as. Two setup steps: register
-                an Entra application, then sign in.
+                Microsoft 365 mail, calendar and contacts with delegated mailboxes and send-as. Sign in with Microsoft
+                365. If your administrator set a default Entra application, no registration is needed.
               </p>
             </div>
           </div>
@@ -532,8 +522,8 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
         <div>
           <h1 className="page-title">Settings</h1>
           <p className="hint" style={{ margin: 0 }}>
-            Everything stays in this browser profile. Sign-in tokens are kept in the extension’s local storage and
-            never leave it except to call Microsoft Graph.
+            Your settings and sign-in tokens are stored in your Nextcloud account and encrypted on the server.
+            Sign-in tokens are only sent to Microsoft to call Microsoft Graph.
           </p>
         </div>
 
@@ -542,8 +532,10 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
             <div>
               <h2>Microsoft Entra application</h2>
               <p className="hint" style={{ margin: 0 }}>
-                Courier connects directly to Microsoft Graph using your own app registration, so no third party ever sees
-                your mail.
+                Courier connects directly to Microsoft Graph, so no third party ever sees your mail.
+                {hasServerDefaults
+                  ? ' An administrator set a default Entra application. Leave a field empty to use that default.'
+                  : ''}
               </p>
             </div>
           </div>
@@ -554,7 +546,7 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
               <input
                 className="input"
                 value={clientId}
-                placeholder="00000000-0000-0000-0000-000000000000"
+                placeholder={config.defaultClientId || '00000000-0000-0000-0000-000000000000'}
                 onChange={(event) => setClientId(event.target.value)}
               />
             </label>
@@ -563,7 +555,7 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
               <input
                 className="input"
                 value={tenant}
-                placeholder="organizations"
+                placeholder={config.defaultTenant || 'organizations'}
                 onChange={(event) => setTenant(event.target.value)}
               />
             </label>
@@ -591,8 +583,8 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
               </button>
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
-              This URI contains the ID of the loaded extension, so load the extension before registering it. It stays
-              the same for a given install location unless the folder moves or a published build replaces it.
+              Register this exact address as a redirect URI of type Single-page application. It is the address of the
+              Courier page in this Nextcloud install.
             </div>
           </div>
 
@@ -617,19 +609,19 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
             </div>
           </div>
 
-          {clientId.trim() ? (
+          {activeClientId ? (
             <div style={{ marginTop: 12 }}>
               <div className="hint" style={{ marginBottom: 5 }}>
                 Admin consent link — send this to a tenant administrator if sign-in or mail loading stops with{' '}
                 <span className="mono">AADSTS65001</span>:
               </div>
               <div className="copy-row">
-                <code>{adminConsentUrl(clientId, tenant, redirectUri)}</code>
+                <code>{adminConsentUrl(activeClientId, activeTenant, redirectUri)}</code>
                 <button
                   type="button"
                   className="btn small ghost"
                   onClick={() => {
-                    navigator.clipboard.writeText(adminConsentUrl(clientId, tenant, redirectUri)).then(
+                    navigator.clipboard.writeText(adminConsentUrl(activeClientId, activeTenant, redirectUri)).then(
                       () => push('Admin consent link copied'),
                       () => push('Could not copy to the clipboard', 'error')
                     )
@@ -645,7 +637,7 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
             <button type="button" className="btn primary" onClick={saveRegistration} disabled={busy === 'registration'}>
               {busy === 'registration' ? 'Saving…' : 'Save application settings'}
             </button>
-            <button type="button" className="btn" onClick={signIn} disabled={signingIn || !clientId.trim()}>
+            <button type="button" className="btn" onClick={signIn} disabled={signingIn || !activeClientId}>
               <Icon name="signout" size={15} />
               {signingIn ? 'Waiting for sign-in…' : config.accounts.length ? 'Add another account' : 'Sign in with Microsoft'}
             </button>
@@ -993,8 +985,8 @@ export function SettingsView({ config, activeAccount, welcome, onConfigChange }:
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
               The endpoint is called before any forward or folder move, so a failed call leaves the message
-              untouched. Chrome asks for access to the endpoint&rsquo;s host the first time you add an action on
-              it. A folder move only runs when the message is in the folder&rsquo;s mailbox.
+              untouched. The endpoint must allow cross-origin requests (CORS) from this Nextcloud site. A folder
+              move only runs when the message is in the folder&rsquo;s mailbox.
             </div>
           </section>
         ) : null}

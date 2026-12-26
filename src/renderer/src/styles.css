@@ -64,21 +64,31 @@
   box-sizing: border-box;
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
+/*
+ * Inside Nextcloud the app fills the area below the Nextcloud header and keeps its own look. The host
+ * page's html and body are left alone so Nextcloud's own layout and dialogs keep working.
+ */
+#courier-root.courier-app {
+  position: fixed;
+  top: var(--header-height, 50px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  background: var(--bg);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   color: var(--text);
-  background: var(--bg);
-  overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+#courier-root.courier-app button,
+#courier-root.courier-app input,
+#courier-root.courier-app select,
+#courier-root.courier-app textarea {
+  font: inherit;
+  color: inherit;
 }
 
 button,
@@ -649,6 +659,7 @@ button {
   place-items: center;
   width: 16px;
   height: 16px;
+  min-height: 0;
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
