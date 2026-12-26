@@ -10,13 +10,13 @@
 	<author>waidesoper</author>
 	<namespace>Courier</namespace>
 	<category>office</category>
-	<website>https://github.com/waidesoper/courier-mail</website>
-	<bugs>https://github.com/waidesoper/courier-mail/issues</bugs>
-	<repository>https://github.com/waidesoper/courier-mail</repository>
-	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-mail/main/img/screenshot-mail.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-mail/main/img/screenshot-calendar.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-mail/main/img/screenshot-contacts.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-mail/main/img/screenshot-tasks.png</screenshot>
+	<website>https://github.com/waidesoper/courier-nextcloud</website>
+	<bugs>https://github.com/waidesoper/courier-nextcloud/issues</bugs>
+	<repository>https://github.com/waidesoper/courier-nextcloud</repository>
+	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-nextcloud/main/img/screenshot-mail.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-nextcloud/main/img/screenshot-calendar.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-nextcloud/main/img/screenshot-contacts.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/waidesoper/courier-nextcloud/main/img/screenshot-tasks.png</screenshot>
 	<dependencies>
 		<php min-version="8.1"/>
 		<nextcloud min-version="31" max-version="35"/>
