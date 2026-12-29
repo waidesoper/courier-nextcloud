@@ -1,0 +1,71 @@
+name: Release to Nextcloud app store
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read app version and check tag
+        id: app
+        run: |
+          version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match appinfo/info.xml version ${version}"
+            exit 1
+          fi
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Build frontend
+        run: bun run build
+
+      - name: Stage app files
+        run: |
+          mkdir -p build/appstore/courier
+          cp -r appinfo CHANGELOG.md LICENSE README.md css img js lib templates build/appstore/courier/
+
+      - name: Sign app files
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/courier.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$APP_PRIVATE_KEY" > "$key"
+          bun .github/sign-app.mjs build/appstore/courier "$key" .github/courier.crt
+
+      - name: Create tarball
+        run: |
+          mkdir -p build/artifacts
+          tar czf "build/artifacts/courier-${{ steps.app.outputs.version }}.tar.gz" -C build/appstore courier
+
+      - name: Create GitHub release with tarball
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/artifacts/courier-${{ steps.app.outputs.version }}.tar.gz
+
+      - name: Upload release to Nextcloud app store
+        uses: R0Wi/nextcloud-appstore-push-action@v1
+        with:
+          app_name: courier
+          appstore_token: ${{ secrets.APPSTORE_TOKEN }}
+          app_private_key: ${{ secrets.APP_PRIVATE_KEY }}
+          download_url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/courier-${{ steps.app.outputs.version }}.tar.gz
