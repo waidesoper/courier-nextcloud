@@ -1,6 +1,6 @@
 {
   "name": "courier",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Microsoft 365 mail, calendar, tasks and contacts as a Nextcloud app",
   "license": "MIT",

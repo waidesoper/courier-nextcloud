@@ -7,6 +7,13 @@ Courier uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
+### Added
+
+- Drag-and-drop a message onto a folder in another mailbox, so a message can be moved between
+  your own mailbox and a delegated mailbox. The message keeps its read state, flag and categories.
+
 ## [1.0.0] - 2026-12-26
 
 First release as a Nextcloud app.

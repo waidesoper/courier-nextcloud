@@ -5,7 +5,7 @@
 	<name>Courier</name>
 	<summary>Microsoft 365 mail, calendar, tasks and contacts</summary>
 	<description>Courier connects to Microsoft 365 through Microsoft Graph. It shows mail, calendar, tasks and contacts in one place, and supports delegated mailboxes, send-as addresses, quick actions and mail templates. Settings and Microsoft sign-in tokens are stored per Nextcloud user and encrypted on the server.</description>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<licence>MIT</licence>
 	<author>waidesoper</author>
 	<namespace>Courier</namespace>
