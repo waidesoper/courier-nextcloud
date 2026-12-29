@@ -662,14 +662,17 @@ export function MailView({
     window.setTimeout(() => ghost.remove(), 500)
   }
 
-  const moveMessageTo = async (messageId: string, folder: MailFolder) => {
-    if (folder.id === selection.folderId) return
+  /** Moves a message into a folder, which may belong to a different mailbox. */
+  const moveMessageTo = async (messageId: string, folder: MailFolder, destinationMailbox: string) => {
+    if (destinationMailbox === selection.mailbox && folder.id === selection.folderId) return
     try {
-      await api.moveMessage(context, messageId, folder.id)
+      await api.moveMessage(context, messageId, folder.id, destinationMailbox)
       setSelectedId((current) => (current === messageId ? null : current))
       setPage((current) => ({ ...current, items: current.items.filter((item) => item.id !== messageId) }))
       refresh()
-      push(`Moved to ${folder.displayName}`)
+      const where =
+        destinationMailbox === selection.mailbox ? '' : ` in ${labelForMailbox(destinationMailbox)}`
+      push(`Moved to ${folder.displayName}${where}`)
     } catch (error) {
       push(errorMessage(error), 'error')
     }
@@ -1067,7 +1070,6 @@ export function MailView({
                   <>
                     {groupFolders.map((folder) => {
                       const starred = isFavourite(group.address, folder.id)
-                      const dropAllowed = group.address === selection.mailbox
                       const dropKey = `${group.address}|${folder.id}`
                       return (
                         <div
@@ -1085,7 +1087,6 @@ export function MailView({
                             onClick={() => selectFolder(group.address, folder.id)}
                             title={folder.displayName}
                             onDragOver={(event) => {
-                              if (!dropAllowed) return
                               if (!event.dataTransfer.types.includes('text/plain')) return
                               event.preventDefault()
                               event.dataTransfer.dropEffect = 'move'
@@ -1093,12 +1094,11 @@ export function MailView({
                             }}
                             onDragLeave={() => setDragOverFolder(null)}
                             onDrop={(event) => {
-                              if (!dropAllowed) return
                               const raw = event.dataTransfer.getData('text/plain')
                               if (!raw.startsWith('courier-message:')) return
                               event.preventDefault()
                               setDragOverFolder(null)
-                              void moveMessageTo(raw.slice('courier-message:'.length), folder)
+                              void moveMessageTo(raw.slice('courier-message:'.length), folder, group.address)
                             }}
                           >
                             <Icon name={folderIcon(folder)} size={16} />
@@ -1401,7 +1401,10 @@ export function MailView({
                   }}
                   draggable
                   onDragStart={(event) => startDrag(event, item)}
-                  onDragEnd={() => setDraggingId(null)}
+                  onDragEnd={() => {
+                    setDraggingId(null)
+                    setDragOverFolder(null)
+                  }}
                 >
                   {!item.isRead ? <span className="unread-dot" /> : null}
                   <div className="msg-top">

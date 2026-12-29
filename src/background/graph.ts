@@ -44,6 +44,9 @@ export class GraphError extends Error {
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
+  /** Raw request body sent with `contentType`, instead of a JSON body. */
+  textBody?: string
+  contentType?: string
   headers?: Record<string, string>
 }
 
@@ -97,7 +100,8 @@ export class Graph {
     this.token = token
   }
 
-  async request<T = unknown>(pathOrUrl: string, options: RequestOptions = {}): Promise<T> {
+  /** Runs one Graph call, retrying throttling responses, and returns the raw response. */
+  private async send(pathOrUrl: string, options: RequestOptions = {}): Promise<Response> {
     const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${GRAPH_ROOT}${pathOrUrl}`
     const headers: Record<string, string> = {
       Authorization: `Bearer ${await this.token()}`,
@@ -105,11 +109,14 @@ export class Graph {
       ...options.headers
     }
     let body: string | undefined
-    if (options.body !== undefined) {
+    if (options.textBody !== undefined) {
+      headers['Content-Type'] = options.contentType ?? 'text/plain'
+      body = options.textBody
+    } else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(options.body)
     }
-    const method = options.method ?? (body ? 'POST' : 'GET')
+    const method = options.method ?? (body !== undefined ? 'POST' : 'GET')
 
     for (let attempt = 0; ; attempt += 1) {
       await acquireSlot()
@@ -132,27 +139,52 @@ export class Graph {
           continue
         }
       }
-
-      if (response.status === 204) return undefined as T
-      const text = await response.text()
-      let json: unknown
-      if (text) {
-        try {
-          json = JSON.parse(text)
-        } catch {
-          json = undefined
-        }
-      }
-      if (!response.ok) {
-        const payload = (json as { error?: { code?: string; message?: string } } | undefined)?.error
-        throw new GraphError(
-          response.status,
-          payload?.code ?? `HTTP_${response.status}`,
-          payload?.message ?? text.slice(0, 300) ?? 'Microsoft Graph request failed'
-        )
-      }
-      return json as T
+      return response
     }
+  }
+
+  async request<T = unknown>(pathOrUrl: string, options: RequestOptions = {}): Promise<T> {
+    const response = await this.send(pathOrUrl, options)
+    if (response.status === 204) return undefined as T
+    const text = await response.text()
+    let json: unknown
+    if (text) {
+      try {
+        json = JSON.parse(text)
+      } catch {
+        json = undefined
+      }
+    }
+    if (!response.ok) {
+      const payload = (json as { error?: { code?: string; message?: string } } | undefined)?.error
+      throw new GraphError(
+        response.status,
+        payload?.code ?? `HTTP_${response.status}`,
+        payload?.message ?? text.slice(0, 300) ?? 'Microsoft Graph request failed'
+      )
+    }
+    return json as T
+  }
+
+  /** Same as request, for endpoints that answer with plain text, such as a message's MIME source. */
+  async requestText(pathOrUrl: string, options: RequestOptions = {}): Promise<string> {
+    const response = await this.send(pathOrUrl, options)
+    const text = await response.text()
+    if (!response.ok) {
+      let json: unknown
+      try {
+        json = JSON.parse(text)
+      } catch {
+        json = undefined
+      }
+      const payload = (json as { error?: { code?: string; message?: string } } | undefined)?.error
+      throw new GraphError(
+        response.status,
+        payload?.code ?? `HTTP_${response.status}`,
+        payload?.message ?? text.slice(0, 300) ?? 'Microsoft Graph request failed'
+      )
+    }
+    return text
   }
 }
 
@@ -809,6 +841,69 @@ export async function setFlagged(g: Graph, base: string, id: string, flagged: bo
 
 export async function moveMessage(g: Graph, base: string, id: string, destinationId: string): Promise<void> {
   await g.request(`${base}/messages/${enc(id)}/move`, { method: 'POST', body: { destinationId } })
+}
+
+/** Base64 of a UTF-8 string: the MIME body Graph expects when a message is created from source. */
+function base64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  const chunk = 0x8000
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
+  }
+  return btoa(binary)
+}
+
+/**
+ * Moves a message to a folder, including a folder in another mailbox. Graph's own move only
+ * reaches folders inside one mailbox, so a destination in another mailbox (for example a shared
+ * mailbox) is done the long way: the message's MIME source is copied into the destination
+ * mailbox, the copy is filed into the folder, and the original is removed. Headers, body and
+ * attachments come along with the MIME.
+ */
+export async function moveMessageToMailbox(
+  g: Graph,
+  sourceBase: string,
+  destinationBase: string,
+  id: string,
+  destinationId: string
+): Promise<void> {
+  if (sourceBase === destinationBase) {
+    await moveMessage(g, sourceBase, id, destinationId)
+    return
+  }
+  // The original's read state, flag and categories, so the copy does not reset them.
+  const original = await g.request<{
+    isRead?: boolean
+    flag?: { flagStatus?: string }
+    categories?: string[]
+  }>(`${sourceBase}/messages/${enc(id)}?$select=isRead,flag,categories`)
+
+  const mime = await g.requestText(`${sourceBase}/messages/${enc(id)}/$value`, {
+    headers: { Accept: 'text/plain' }
+  })
+  if (!mime.trim()) throw new Error('Microsoft 365 returned an empty copy of the message.')
+
+  // A message created from MIME lands in the destination mailbox's Drafts; move puts it in place.
+  const created = await g.request<{ id: string }>(`${destinationBase}/messages`, {
+    textBody: base64Utf8(mime),
+    contentType: 'text/plain'
+  })
+  if (!created?.id) throw new Error('Microsoft 365 did not create the copy in the other mailbox.')
+  await moveMessage(g, destinationBase, created.id, destinationId)
+  try {
+    await g.request(`${destinationBase}/messages/${enc(created.id)}`, {
+      method: 'PATCH',
+      body: {
+        isRead: original.isRead ?? true,
+        flag: original.flag ?? { flagStatus: 'notFlagged' },
+        categories: original.categories ?? []
+      }
+    })
+  } catch {
+    // The message is already in place; failing to copy these flags is not worth undoing the move.
+  }
+  await g.request(`${sourceBase}/messages/${enc(id)}`, { method: 'DELETE' })
 }
 
 export async function deleteMessage(g: Graph, base: string, id: string): Promise<void> {

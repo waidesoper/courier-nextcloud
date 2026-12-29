@@ -262,8 +262,12 @@ export const api = {
   setFlag: (context: MailboxContext, id: string, flagged: boolean) =>
     call<void>('mail:setFlag', context, id, flagged),
   deleteMessage: (context: MailboxContext, id: string) => call<void>('mail:delete', context, id),
-  moveMessage: (context: MailboxContext, id: string, destinationId: string) =>
-    call<void>('mail:move', context, id, destinationId),
+  moveMessage: (
+    context: MailboxContext,
+    id: string,
+    destinationId: string,
+    destinationMailbox?: string
+  ) => call<void>('mail:move', context, id, destinationId, destinationMailbox),
   /** Tells the worker a mailbox is being looked at, which clears its part of the toolbar marker. */
   markSeen: (mailbox: string) => call<void>('notify:seen', mailbox),
   addFavourite: (favourite: FavouriteFolder) => call<AppConfig>('favourites:add', favourite),

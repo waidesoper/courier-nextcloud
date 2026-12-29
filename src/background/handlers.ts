@@ -82,6 +82,7 @@ import {
   listThread,
   mailboxBase,
   moveMessage,
+  moveMessageToMailbox,
   rawEvent,
   sameAddress,
   saveDraft,
@@ -437,11 +438,29 @@ const routes: Record<string, Route> = {
     return setMessageCategories(graph, base, id, clean)
   },
 
-  'mail:move': async (context: MailboxContext, id: string, destinationId: string): Promise<void> => {
-    const { graph, base, cacheKey } = await contextFor(context)
+  'mail:move': async (
+    context: MailboxContext,
+    id: string,
+    destinationId: string,
+    destinationMailbox?: string
+  ): Promise<void> => {
+    const { graph, base, account, cacheKey } = await contextFor(context)
     if (!destinationId) throw new Error('Pick a folder to move the message to.')
-    await moveMessage(graph, base, id, destinationId)
+    const target = (destinationMailbox ?? '').trim()
+    if (sameAddress(target, context.mailbox.trim())) {
+      await moveMessage(graph, base, id, destinationId)
+      invalidateFolders(cacheKey)
+      return
+    }
+    const own = !target || sameAddress(target, account.address)
+    const shared = account.sharedMailboxes.some((item) => sameAddress(item.address, target))
+    if (!own && !shared) {
+      throw new Error('That mailbox is not one of this account’s mailboxes. Add it in Settings → Delegated mailboxes.')
+    }
+    const destinationBase = own ? '/me' : mailboxBase(target)
+    await moveMessageToMailbox(graph, base, destinationBase, id, destinationId)
     invalidateFolders(cacheKey)
+    invalidateFolders(`${account.id}|${own ? '' : target.toLowerCase()}`)
   },
 
   /** Returns the raw bytes so the page can hand them to the browser's downloader. */

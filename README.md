@@ -12,7 +12,7 @@ Chrome extension.
 
 - **Mail**: folder tree with unread counts, message list, reading pane, search, reply /
   reply all / forward, delete, flag, mark unread, attachment download, and drag-and-drop of a
-  message onto any folder in the same mailbox.
+  message onto any folder in your own or a delegated mailbox.
 - **Favourites**: star any folder — in your own mailbox or a delegated one — to pin it above the
   tree and jump straight to it.
 - **Junk and phishing**: report from the reading pane; the message is moved to Junk Email and the
