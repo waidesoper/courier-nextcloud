@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a new feature or an improvement for Courier.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting a feature. Please describe what you need and why.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve? What is hard or missing today?
+      placeholder: I want to ... but Courier cannot ...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How should Courier solve it? Describe the behavior you expect.
+      placeholder: Courier should ...
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve it, or what you do now instead. Optional.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: |
+        Screenshots, links to Microsoft Graph API docs, or the Nextcloud version you use. Optional.
+    validations:
+      required: false

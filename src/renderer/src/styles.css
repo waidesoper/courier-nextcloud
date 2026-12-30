@@ -200,6 +200,7 @@ button {
 .content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -843,6 +844,7 @@ button {
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
+  container-type: inline-size;
 }
 
 .reading-head {
@@ -853,7 +855,6 @@ button {
 /* Header body: message details on the left, the conversation listing filling the space beside it. */
 .reading-head-body {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: 18px;
 }
@@ -1125,6 +1126,30 @@ button {
   border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
+}
+
+/* On narrow panes the list moves under the message body, so the body stays visible. */
+.thread-panel.below {
+  display: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+
+@container (max-width: 699px) {
+  .thread-panel.side {
+    display: none;
+  }
+
+  /* Keep a usable body on short windows; the list shrinks and scrolls instead. */
+  .reading .reading-body {
+    min-height: 120px;
+  }
+
+  .thread-panel.below {
+    display: block;
+  }
 }
 
 .thread-panel.side .thread-item,

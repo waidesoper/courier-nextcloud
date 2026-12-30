@@ -604,6 +604,44 @@ export function ReadingPane({
   }
   reactionGroups.sort((a, b) => b.names.length - a.names.length)
 
+  // The conversation list sits beside the details when there is room, and under the message body
+  // on narrow panes; CSS shows one of the two copies.
+  const threadOpenList = threadOpen && (thread.length > 1 || !!threadError)
+  const threadContent = (
+    <>
+      {threadError ? <div className="thread-hint">{threadError}</div> : null}
+      {thread.map((entry) => {
+        const current = entry.id === message.id
+        const mine = fromSelf(entry)
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            className={`thread-item ${current ? 'current' : ''}`}
+            onClick={() => {
+              if (!current) onOpenMessage(entry.id)
+            }}
+            title={current ? 'This message is open' : `Open ${entry.subject}`}
+          >
+            <span className="thread-item-head">
+              <span className="thread-item-from" title={entry.from.address}>
+                {mine ? 'You' : displayName(entry.from)}
+              </span>
+              {current ? (
+                <span className="tag">Open</span>
+              ) : entry.isRead ? null : (
+                <span className="tag">Unread</span>
+              )}
+              <span className="hint">{formatListDate(entry.receivedDateTime)}</span>
+            </span>
+            <span className="thread-item-subject">{entry.subject}</span>
+            <span className="thread-item-preview">{entry.bodyPreview}</span>
+          </button>
+        )
+      })}
+    </>
+  )
+
   return (
     <section className="reading">
       <header className={`reading-head ${headOpen ? '' : 'collapsed'}`}>
@@ -1016,40 +1054,7 @@ export function ReadingPane({
             </div>
           </div>
 
-          {threadOpen && (thread.length > 1 || threadError) ? (
-            <div className="thread-panel side">
-              {threadError ? <div className="thread-hint">{threadError}</div> : null}
-              {thread.map((entry) => {
-                const current = entry.id === message.id
-                const mine = fromSelf(entry)
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={`thread-item ${current ? 'current' : ''}`}
-                    onClick={() => {
-                      if (!current) onOpenMessage(entry.id)
-                    }}
-                    title={current ? 'This message is open' : `Open ${entry.subject}`}
-                  >
-                    <span className="thread-item-head">
-                      <span className="thread-item-from" title={entry.from.address}>
-                        {mine ? 'You' : displayName(entry.from)}
-                      </span>
-                      {current ? (
-                        <span className="tag">Open</span>
-                      ) : entry.isRead ? null : (
-                        <span className="tag">Unread</span>
-                      )}
-                      <span className="hint">{formatListDate(entry.receivedDateTime)}</span>
-                    </span>
-                    <span className="thread-item-subject">{entry.subject}</span>
-                    <span className="thread-item-preview">{entry.bodyPreview}</span>
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
+          {threadOpenList ? <div className="thread-panel side">{threadContent}</div> : null}
         </div>
       </header>
 
@@ -1132,6 +1137,8 @@ export function ReadingPane({
           onTrustSender={() => onTrustSender(message.from.address)}
         />
       </div>
+
+      {threadOpenList ? <div className="thread-panel below">{threadContent}</div> : null}
 
       {printing ? createPortal(<PrintSheet message={printing.message} />, document.body) : null}
 
